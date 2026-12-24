@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai http://127.0.0.1:11434; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>WordSifter</title>
   <meta name="description" content="A lyric editor that colors the words that rhyme, counts syllables in every bar, and keeps your notes, alternate lines and versions.">
@@ -310,6 +310,7 @@
     .version-badge{border:1px solid #cfcfcf;border-radius:999px;background:none;color:#5f5f5f;font:600 11px/1 Inter,system-ui,sans-serif;letter-spacing:0;padding:5px 8px;cursor:pointer}.version-badge:hover{border-color:#111;color:#111}.version-badge[hidden],#whatsNewBtn[hidden]{display:none}
     .changelog-list{max-height:min(56vh,520px);overflow:auto;margin:12px 0}.changelog-list article+article{margin-top:18px;padding-top:16px;border-top:1px solid #ddd}.changelog-list h3{margin:0;font-size:15px}.changelog-list time{color:#6f685e;font-size:12px}.changelog-list h4{margin:10px 0 3px;font-size:12px}.changelog-list ul{margin:0;padding-left:18px;font-size:13px;line-height:1.5}
     @media (max-width:700px){.version-badge{display:none}}
+    .settings-card [hidden]{display:none!important}.settings-card [data-local]{margin-top:11px}.slice-group[aria-disabled=true]{cursor:not-allowed}.slice-group[aria-disabled=true]>*{opacity:.35}.local-command{align-items:center;margin:8px 0}.local-command code{flex:1;min-width:0;overflow:auto;border:1px solid #cfcfcf;border-radius:9px;padding:9px;font-size:12px}
     #sunoBtn,#memoryBtn{display:none!important}
   </style>
 </head>
@@ -324,7 +325,7 @@
     <button class="btn" id="redoBtn" disabled title="Redo document change (Ctrl/Cmd + Shift + Z)">Redo</button>
     <button class="btn" id="versionsBtn" title="See every version of this song and go back to any of them">Versions</button>
     <button class="btn" id="pasteSongBtn" title="Paste a complete song into the editor">Paste song</button>
-    <button class="btn" id="songAnalysisBtn" title="Analyze and rate the current song">Analyze song</button>
+    <button class="btn" id="songAnalysisBtn" disabled title="Connect an AI service in AI setup first">Analyze song</button>
     <button class="btn" id="sunoBtn" title="Sync your Suno lyrics, avoid repeats and reuse private bars">Suno</button>
     <button class="btn" id="backupBtn" title="Download or restore a backup of this song">Backup</button>
     <button class="btn ai-status" id="aiStatusBtn" aria-pressed="false" title="Choose an AI service and use your own key">AI setup</button>
@@ -404,6 +405,7 @@
 <div class="toast" id="toast"></div>
 
 <script type="module">
+import { KEY_PAGES, showLocalModels } from './local-models.mjs';
 import { startShareAI } from './share-ai.mjs';
 import { validateBackupPayload } from './backup-validation.mjs';
 import { createLyricIndexInSlices } from './suno-match.mjs';
@@ -448,7 +450,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
     {id:'anthropic',label:'Anthropic Claude',model:'claude-sonnet-5',ready:false,setup:'Set ANTHROPIC_API_KEY in .env'},
     {id:'gemini',label:'Google Gemini',model:'gemini-3.7-flash',ready:false,setup:'Set GEMINI_API_KEY in .env'},
     {id:'openrouter',label:'OpenRouter',model:'~openai/gpt-latest',ready:false,setup:'Set OPENROUTER_API_KEY in .env'},
-    {id:'ollama',label:'Ollama (local)',model:'gemma4',ready:false,setup:'Set OLLAMA_ENABLED=true in .env'}
+    {id:'ollama',label:'Ollama (local)',model:'',ready:false,setup:'Start Ollama on this computer'}
   ];
   const state = {
     selected: null,
@@ -472,6 +474,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
     pendingReason: 'Edited document',
     aiEndpoint: '/api/ai',
     aiReady: false,
+    aiConnected: false,
     aiProvider: '',
     aiProviderLabel: 'AI',
     aiModel: '',
@@ -651,7 +654,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
     settleBarWindow(pop);field.focus({preventScroll:true});field.setSelectionRange(field.value.length,field.value.length);
   }
   function showAlternates(line,writing=false){
-    const id=line.dataset.id,pop=openBarWindow(line,'alternates',`<h4><span class="ai-title"></span><button class="ai-minimize" data-done type="button">Done</button></h4><div class="ai-result-body"><div class="alt-now"><small>In the song now</small><div data-now></div></div><form class="alt-form"><textarea class="bar-field" rows="1" aria-label="Write an alternate" placeholder="Write another way to say it…"></textarea><div><span data-count></span><button class="btn" type="submit">Keep alternate</button></div></form><div class="variants" data-list></div></div><div class="ai-foot"><button class="btn" data-ask>Ask AI for more</button><span>The line you swap out stays here</span></div>`);
+    const id=line.dataset.id,pop=openBarWindow(line,'alternates',`<h4><span class="ai-title"></span><button class="ai-minimize" data-done type="button">Done</button></h4><div class="ai-result-body"><div class="alt-now"><small>In the song now</small><div data-now></div></div><form class="alt-form"><textarea class="bar-field" rows="1" aria-label="Write an alternate" placeholder="Write another way to say it…"></textarea><div><span data-count></span><button class="btn" type="submit">Keep alternate</button></div></form><div class="variants" data-list></div></div><div class="ai-foot"><button class="btn" data-ask ${state.aiConnected?'':'disabled'}>Ask AI for more</button><span>The line you swap out stays here</span></div>`);
     const field=pop.querySelector('textarea'),form=pop.querySelector('form'),count=pop.querySelector('[data-count]'),list=pop.querySelector('[data-list]');
     const counted=()=>{const text=field.value.trim(),now=barLine(id)?.textContent||'';count.textContent=text?`${syllableLabel(text)} · the bar has ${countSyllables(now)}`:'';form.querySelector('button').disabled=!text};
     const run=async work=>{pop.querySelectorAll('[data-list] button').forEach(button=>button.disabled=true);try{await work()}catch(error){console.error(error);toastMsg('That could not be saved')}if(pop.isConnected)pop._refresh()};
@@ -928,7 +931,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
         role:'button',tabindex:'0',focusable:'true','aria-label':m.children.length?`${m.label}, submenu`:m.label
       });
       if(isPinnedWheelItem(m.label,null))group.classList.add('pinned');
-      group.dataset.angle=angle;group.dataset.menuId=m.id;
+      group.dataset.angle=angle;group.dataset.menuId=m.id;markAISlice(group);
       const path=svgEl('path',{class:'slice-path',d:donutPath(WHEEL.mainInner,WHEEL.mainOuter,angle-anglePerItem/2,angle+anglePerItem/2,3.2)});
       group.appendChild(path);
       const pos=wheelPoint((WHEEL.mainInner+WHEEL.mainOuter)/2,angle);
@@ -1024,6 +1027,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
 
   function showChildren(root,m,parentAngle,parentEl,fromClick=false){
     cancelSubmenuHover();
+    if(AI_SLICES.has(m.id)&&!state.aiConnected){if(fromClick)aiIsOff();return}
     const alreadyActive=parentEl.classList.contains('active');
     const hasSubmenu=!!root.querySelector('.submenu-layer');
     if(alreadyActive&&hasSubmenu&&fromClick){requestAnimationFrame(updateTargetConnector);return}
@@ -1400,11 +1404,20 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
   function healthEndpoint(provider=state.aiProvider,model=state.aiModelOverride,endpoint=state.aiEndpoint){
     try{const url=new URL(endpoint,location.href);url.pathname=url.pathname.replace(/\/api\/ai\/?$/,'/api/health');if(provider)url.searchParams.set('provider',provider);if(model?.trim())url.searchParams.set('model',model.trim());return url.href}catch{return'/api/health'}
   }
+  // Every AI option is off until a service is connected. One failed request does not turn them off.
+  const AI_SLICES=new Set(['rewrite','rhyme','flow','analyze']),CONNECT_AI='Connect an AI service in AI setup first';
+  function showAIOptions(connected){
+    state.aiConnected=connected;songAnalysisBtn.disabled=!connected;songAnalysisBtn.title=connected?'Analyze and rate the current song':CONNECT_AI;
+    document.querySelectorAll('[data-ask],[data-regenerate],[data-pick]').forEach(button=>{button.disabled=!connected});
+    document.querySelectorAll('.slice-group').forEach(markAISlice);if(!connected&&[...document.querySelectorAll('.slice-group.active')].some(slice=>AI_SLICES.has(slice.dataset.menuId)))collapseSubmenu();
+  }
+  function markAISlice(slice){if(AI_SLICES.has(slice.dataset.menuId)&&!state.aiConnected)slice.setAttribute('aria-disabled','true');else slice.removeAttribute('aria-disabled')}
+  function aiIsOff(){if(!state.aiConnected)toastMsg(CONNECT_AI);return!state.aiConnected}
   const shareAI=startShareAI({toast:toastMsg,onChange:()=>checkAIStatus()});
-  async function checkAIStatus(){aiStatusBtn.textContent=shareAI.label();aiStatusBtn.setAttribute('aria-pressed',String(shareAI.ready()));aiStatusBtn.title='Choose an AI service and use your own key';state.aiProviderLabel=shareAI.service();state.aiReady=shareAI.ready();return state.aiReady;
+  async function checkAIStatus(){aiStatusBtn.textContent=shareAI.label();aiStatusBtn.setAttribute('aria-pressed',String(shareAI.ready()));aiStatusBtn.title='Choose an AI service and use your own key';state.aiProviderLabel=shareAI.service();state.aiReady=shareAI.ready();showAIOptions(state.aiReady);return state.aiReady;
     aiStatusBtn.textContent='AI checking…';aiStatusBtn.setAttribute('aria-pressed','false');
-    try{const response=await fetch(healthEndpoint(),{headers:{Accept:'application/json'}});const data=await response.json();if(Array.isArray(data.providers))state.aiProviders=data.providers;state.aiReady=!!(response.ok&&data.ready);state.aiProvider=data.provider||state.aiProvider;state.aiProviderLabel=data.providerLabel||state.aiProviders.find(item=>item.id===state.aiProvider)?.label||providerShortLabel(state.aiProvider);state.aiModel=data.model||'';aiStatusBtn.textContent=state.aiReady?`AI · ${providerShortLabel(state.aiProvider)}`:'AI setup';aiStatusBtn.setAttribute('aria-pressed',String(state.aiReady));aiStatusBtn.title=state.aiReady?`Configured securely · ${state.aiProviderLabel} · ${state.aiModel}`:`Configure ${state.aiProviderLabel}`;return state.aiReady}
-    catch{state.aiReady=false;state.aiModel='';aiStatusBtn.textContent='AI setup';aiStatusBtn.setAttribute('aria-pressed','false');return false}
+    try{const response=await fetch(healthEndpoint(),{headers:{Accept:'application/json'}});const data=await response.json();if(Array.isArray(data.providers))state.aiProviders=data.providers;state.aiReady=!!(response.ok&&data.ready);state.aiProvider=data.provider||state.aiProvider;state.aiProviderLabel=data.providerLabel||state.aiProviders.find(item=>item.id===state.aiProvider)?.label||providerShortLabel(state.aiProvider);state.aiModel=data.model||'';aiStatusBtn.textContent=state.aiReady?`AI · ${providerShortLabel(state.aiProvider)}`:'AI setup';aiStatusBtn.setAttribute('aria-pressed',String(state.aiReady));aiStatusBtn.title=state.aiReady?`Configured securely · ${state.aiProviderLabel} · ${state.aiModel}`:`Configure ${state.aiProviderLabel}`;showAIOptions(state.aiReady||state.aiProviders.some(item=>item.ready));return state.aiReady}
+    catch{state.aiReady=false;showAIOptions(false);state.aiModel='';aiStatusBtn.textContent='AI setup';aiStatusBtn.setAttribute('aria-pressed','false');return false}
   }
   function showAILoading(task,mode,line){
     preserveAIWindows(line);const pop=document.createElement('div');pop.className='ai-pop ai-request';pop._aiTab={task,mode,barId:line.dataset.id};linkAIToLine(pop,line);pop.innerHTML=`<h4><span class="ai-title">${esc(task)} · ${esc(mode)}</span><button class="ai-minimize" data-minimize type="button">Minimize</button></h4><div class="src">${esc(line.textContent)}</div><div class="ai-loading"><span class="ai-spinner"></span><span>${esc(state.aiProviderLabel)} is working from this bar and its surrounding context…</span></div><div class="ai-foot"><button class="btn" data-cancel>Cancel</button><span>Original remains untouched</span></div><button class="btn minimized-expand" data-expand-window type="button">Expand</button>`;positionPop(pop,state.menuPoint.x+15,state.menuPoint.y+15);document.body.appendChild(pop);makePopupMovable(pop);connectAINoodle(pop,line);pop.querySelector('[data-minimize]').onclick=event=>{event.preventDefault();event.stopPropagation();minimizeAIPop(pop)};pop.querySelector('[data-expand-window]').onclick=event=>restoreMinimizedPopup(pop,event);return pop;
@@ -1430,7 +1443,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
     linkAIToLine(pop,line);
     const findings=(result.findings||[]).map(item=>`<div class="version-item"><div class="version-meta"><span><i class="severity ${esc(item.severity||'neutral')}">${esc(item.severity||'note')}</i>${esc(item.label)}</span></div><div class="version-reason">${esc(item.detail)}</div></div>`).join('');
     const suggestions=(result.suggestions||[]).map((item,index)=>`<div class="variant" data-suggestion="${index}">${esc(item.text)}${item.reason?`<small>${esc(item.reason)}</small>`:''}<div class="variant-actions"><button type="button" data-replace title="Use this instead of the bar">Replace</button>${item.swap?'':'<button type="button" data-insert title="Keep this bar and add the suggestion to it">Add to bar</button>'}</div></div>`).join('');
-    pop.innerHTML=`<h4><span class="ai-title">${esc(task)} · ${esc(mode)}</span><button class="ai-minimize" data-minimize type="button">Minimize</button></h4><div class="ai-result-body"><div class="src">${esc(result.summary||line.textContent)}</div>${suggestions?`<div class="variants">${suggestions}</div>`:''}${findings?`<div class="version-list">${findings}</div>`:''}</div><div class="ai-foot"><button class="btn" data-close-result>Close</button><button class="btn" data-regenerate>Regenerate</button><span>${esc(state.aiProviderLabel)} · ${esc(state.aiModel||'server default')}</span><span>${task==='Rewrite'?'Choose one or keep the original':'Original unchanged'}</span></div><button class="btn minimized-expand" data-expand-window type="button">Expand</button>`;
+    pop.innerHTML=`<h4><span class="ai-title">${esc(task)} · ${esc(mode)}</span><button class="ai-minimize" data-minimize type="button">Minimize</button></h4><div class="ai-result-body"><div class="src">${esc(result.summary||line.textContent)}</div>${suggestions?`<div class="variants">${suggestions}</div>`:''}${findings?`<div class="version-list">${findings}</div>`:''}</div><div class="ai-foot"><button class="btn" data-close-result>Close</button><button class="btn" data-regenerate ${state.aiConnected?'':'disabled'}>Regenerate</button><span>${esc(state.aiProviderLabel)} · ${esc(state.aiModel||'server default')}</span><span>${task==='Rewrite'?'Choose one or keep the original':'Original unchanged'}</span></div><button class="btn minimized-expand" data-expand-window type="button">Expand</button>`;
     const preferredPosition=position?{x:Number.parseFloat(position.left),y:Number.parseFloat(position.top)}:{x:state.menuPoint.x+15,y:state.menuPoint.y+15};
     positionPop(pop,Number.isFinite(preferredPosition.x)?preferredPosition.x:state.menuPoint.x+15,Number.isFinite(preferredPosition.y)?preferredPosition.y:state.menuPoint.y+15);document.body.appendChild(pop);makePopupMovable(pop);connectAINoodle(pop,line);
     const existingTab=state.aiTabs.findIndex(tab=>tab.id===pop._aiTab.id);const savedTab={...pop._aiTab,position:{left:pop.style.left,top:pop.style.top},tabPosition:null};if(existingTab>=0)state.aiTabs[existingTab]=savedTab;else state.aiTabs.push(savedTab);state.aiTabs=state.aiTabs.slice(-24);persistMetadata().catch(error=>console.error('[WordSifter] Could not save AI result tab:',error.message));
@@ -1607,10 +1620,10 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
     if(Number.isFinite(top))pop.style.top=Math.max(topPad,Math.min(top,viewportBottom-rect.height-pad))+'px';
   }
   function showAIError(error,line){
-    closePopups();const pop=document.createElement('div');pop.className='ai-pop';pop.innerHTML=`<h4><span class="ai-title">AI could not answer</span><button class="ai-minimize" data-minimize type="button">Minimize</button></h4><div class="ai-result-body"><div class="src">${esc(error.message||'The secure AI service could not be reached.')}</div><div class="notes-empty">Your lyric was not changed. You can try again, or check your key in AI setup.</div></div><div class="ai-foot"><button class="btn" data-setup>Open AI setup</button><button class="btn" data-close>Close</button></div><button class="btn minimized-expand" data-expand-window type="button">Expand</button>`;positionPop(pop,state.menuPoint.x+15,state.menuPoint.y+15);document.body.appendChild(pop);makePopupMovable(pop);pop.querySelector('[data-setup]').onclick=openAISettings;pop.querySelector('[data-close]').onclick=()=>removeAIPop(pop);pop.querySelector('[data-minimize]').onclick=event=>{event.preventDefault();event.stopPropagation();minimizeAIPop(pop)};pop.querySelector('[data-expand-window]').onclick=event=>restoreMinimizedPopup(pop,event);line?.focus();
+    closePopups();const pop=document.createElement('div');pop.className='ai-pop';pop.innerHTML=`<h4><span class="ai-title">AI could not answer</span><button class="ai-minimize" data-minimize type="button">Minimize</button></h4><div class="ai-result-body"><div class="src">${esc(error.message||'The secure AI service could not be reached.')}</div><div class="notes-empty">Your lyric was not changed. You can try again, or check AI setup.</div></div><div class="ai-foot"><button class="btn" data-setup>Open AI setup</button><button class="btn" data-close>Close</button></div><button class="btn minimized-expand" data-expand-window type="button">Expand</button>`;positionPop(pop,state.menuPoint.x+15,state.menuPoint.y+15);document.body.appendChild(pop);makePopupMovable(pop);pop.querySelector('[data-setup]').onclick=openAISettings;pop.querySelector('[data-close]').onclick=()=>removeAIPop(pop);pop.querySelector('[data-minimize]').onclick=event=>{event.preventDefault();event.stopPropagation();minimizeAIPop(pop)};pop.querySelector('[data-expand-window]').onclick=event=>restoreMinimizedPopup(pop,event);line?.focus();
   }
-  async function runAI(task,mode,line,position=null,target=null){if(!await checkAIStatus()){shareAI.setup();return}
-    if(!line)return;const controller=new AbortController();state.activeAIController=controller;const title=task[0].toUpperCase()+task.slice(1);const input={task,mode,barId:line.dataset.id,provider:{id:state.aiProvider},model:state.aiModelOverride||'server default',context:{...contextForLine(line),...(target&&{target})}};const loading=showAILoading(title,mode,line);if(position){loading.style.left=position.left;loading.style.top=position.top}keepPopInViewport(loading);const loadingRect=loading.getBoundingClientRect(),loadingPosition={left:`${loadingRect.left}px`,top:`${loadingRect.top}px`};loading.querySelector('[data-cancel]').onclick=()=>controller.abort();aiStatusBtn.textContent='AI working…';
+  async function runAI(task,mode,line,position=null,target=null){
+    if(!line||aiIsOff())return;const controller=new AbortController();state.activeAIController=controller;const title=task[0].toUpperCase()+task.slice(1);const input={task,mode,barId:line.dataset.id,provider:{id:state.aiProvider},model:state.aiModelOverride||'server default',context:{...contextForLine(line),...(target&&{target})}};const loading=showAILoading(title,mode,line);if(position){loading.style.left=position.left;loading.style.top=position.top}keepPopInViewport(loading);const loadingRect=loading.getBoundingClientRect(),loadingPosition={left:`${loadingRect.left}px`,top:`${loadingRect.top}px`};loading.querySelector('[data-cancel]').onclick=()=>controller.abort();aiStatusBtn.textContent='AI working…';
     try{
       input.context=await withWordMemory(input.context);const response=await shareAI.fetch({method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({task,mode,provider:state.aiProvider,model:state.aiModelOverride||undefined,context:input.context}),signal:controller.signal});const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.error||`AI request failed (${response.status})`);
       state.aiReady=true;state.aiProvider=payload.provider||state.aiProvider;state.aiProviderLabel=payload.providerLabel||state.aiProviderLabel;state.aiModel=payload.model||state.aiModel;input.provider.id=state.aiProvider;input.model=payload.model||input.model;await logAISession(input,'success',payload.result);noteLearnedWords(payload.result);if(target)payload.result=wordsAsBars(payload.result||{},line,target);
@@ -1728,14 +1741,29 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
     closePopups();const modal=document.createElement('div');modal.className='modal-backdrop';
     const available=state.aiProviders.length?state.aiProviders:fallbackAIProviders;
     const options=available.map(item=>`<option value="${esc(item.id)}" ${item.id===state.aiProvider?'selected':''}>${esc(item.label)}${item.ready?' · ready':' · setup needed'}</option>`).join('');
-    modal.innerHTML=`<section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="aiSettingsTitle"><h2 id="aiSettingsTitle">AI services</h2><p>In the production package, put keys in <code>.env</code> beside <code>server.mjs</code>, or run <code>Configure-API-Keys.bat</code>. Keys stay on the server and are never saved in this document or browser storage.</p><div class="settings-grid"><label class="settings-field"><strong>Provider</strong><select id="aiProviderInput" aria-label="AI provider">${options}</select></label><label class="settings-field"><strong>Model override</strong><input id="aiModelInput" value="${esc(state.aiModelOverride)}" spellcheck="false" aria-label="AI model" placeholder="Use server default"></label><label class="settings-field wide"><strong>AI endpoint</strong><div class="settings-row"><input id="aiEndpointInput" value="${esc(state.aiEndpoint)}" spellcheck="false" aria-label="AI endpoint"><button class="btn" data-test>Check</button></div></label></div><div class="provider-list" data-providers></div><div class="connection-state" data-state>${state.aiReady?`Configured · ${esc(state.aiProviderLabel)} · ${esc(state.aiModel)}`:'Configuration not checked.'}</div><p>Leave the endpoint at <code>/api/ai</code> when using the packaged server. A blank model field uses that provider’s model from <code>.env</code>.</p><div class="settings-actions"><button class="btn" data-close>Cancel</button><button class="btn" data-save>Save connection</button></div></section>`;
+    modal.innerHTML=`<section class="settings-card" role="dialog" aria-modal="true" aria-labelledby="aiSettingsTitle"><h2 id="aiSettingsTitle">AI services</h2><p>Use a paid service with your own key, or a free model that runs on this computer.</p><div class="settings-grid"><label class="settings-field"><strong>Provider</strong><select id="aiProviderInput" aria-label="AI provider">${options}</select></label><label class="settings-field" data-online><strong>Model override</strong><input id="aiModelInput" value="${esc(state.aiModelOverride)}" spellcheck="false" aria-label="AI model" placeholder="Use server default"></label><label class="settings-field wide"><strong>AI endpoint</strong><div class="settings-row"><input id="aiEndpointInput" value="${esc(state.aiEndpoint)}" spellcheck="false" aria-label="AI endpoint"><button class="btn" data-test>Check</button></div></label></div><p data-online><a data-key-page target="_blank" rel="noopener noreferrer"></a>. Then run <code>Configure-API-Keys.bat</code>, paste the key after <code data-key-name></code>, save, and restart WordSifter. The key stays in that file on this computer, never in your song or the browser. The service may charge you for use.</p><div data-local hidden></div><div class="provider-list" data-providers></div><div class="connection-state" data-state>${state.aiReady?`Configured · ${esc(state.aiProviderLabel)} · ${esc(state.aiModel)}`:'Configuration not checked.'}</div><p>Leave the endpoint at <code>/api/ai</code> when using the packaged server. <span data-online>A blank model field uses that provider’s model from <code>.env</code>.</span></p><div class="settings-actions"><button class="btn" data-close>Cancel</button><button class="btn" data-save>Save connection</button></div></section>`;
     document.body.appendChild(modal);
     const endpointInput=modal.querySelector('#aiEndpointInput'),providerInput=modal.querySelector('#aiProviderInput'),modelInput=modal.querySelector('#aiModelInput'),connection=modal.querySelector('[data-state]'),providerList=modal.querySelector('[data-providers]');
     const providerInfo=()=>state.aiProviders.find(item=>item.id===providerInput.value)||fallbackAIProviders.find(item=>item.id===providerInput.value);
-    const renderProviders=()=>{providerList.innerHTML=(state.aiProviders.length?state.aiProviders:fallbackAIProviders).map(item=>`<span class="provider-pill ${item.ready?'ready':''} ${item.id===providerInput.value?'active':''}">${esc(item.label)} · ${item.ready?'ready':'needs setup'}</span>`).join('')};
-    const syncProvider=clearModel=>{if(clearModel)modelInput.value='';const info=providerInfo();modelInput.placeholder=info?.model?`Server default: ${info.model}`:'Use server default';renderProviders();connection.className='connection-state';connection.textContent=info?.ready?'Provider credentials are present on the server.':info?.setup||'Configure this provider in .env, then restart WordSifter.'};
+    const renderProviders=()=>{providerList.innerHTML=(state.aiProviders.length?state.aiProviders:fallbackAIProviders).map(item=>`<span class="provider-pill ${item.ready?'ready':''} ${item.id===providerInput.value?'active':''}">${esc(item.label)} · ${item.ready?'ready':'needs setup'}</span>`).join('');for(const option of providerInput.options){const item=(state.aiProviders.length?state.aiProviders:fallbackAIProviders).find(entry=>entry.id===option.value);if(item)option.textContent=`${item.label} · ${item.ready?'ready':'setup needed'}`}};
+    const localBox=modal.querySelector('[data-local]'),onComputer=()=>providerInput.value==='ollama';
+    const loadLocal=async()=>{
+      connection.className='connection-state';connection.textContent='Looking for models on this computer…';let local;
+      try{const response=await fetch(healthEndpoint('','',endpointInput.value.trim()||'/api/ai').replace('/api/health','/api/local-models'),{headers:{Accept:'application/json'}});local=await response.json();if(!response.ok)throw new Error(local.error)}
+      catch(error){if(onComputer()){connection.classList.add('bad');connection.textContent=error.message||'WordSifter server is unavailable. Start it, then check again.'}return false}
+      if(!onComputer()||!modal.isConnected)return false;
+      const select=showLocalModels(localBox,local,modelInput.value),ok=!!(local.running&&select);
+      if(select){modelInput.value=select.value;select.onchange=()=>{modelInput.value=select.value;connection.textContent=`Ready · ${select.value}`}}
+      state.aiProviders=state.aiProviders.map(item=>item.id==='ollama'?{...item,ready:ok}:item);renderProviders();
+      connection.classList.add(ok?'ok':'bad');connection.textContent=ok?`Ready · ${select.value}`:local.running?'Ollama is running, but has no model that suits lyrics yet.':'Ollama is not running.';return ok;
+    };
+    const syncProvider=clearModel=>{if(clearModel)modelInput.value='';const info=providerInfo();
+      modal.querySelectorAll('[data-online]').forEach(item=>{item.hidden=onComputer()});localBox.hidden=!onComputer();
+      if(onComputer()){renderProviders();loadLocal();return}
+      const keyPage=modal.querySelector('[data-key-page]');keyPage.href=KEY_PAGES[providerInput.value];keyPage.textContent=`Get ${/^[AO]/.test(info.label)?'an':'a'} ${info.label} key`;modal.querySelector('[data-key-name]').textContent=`${providerInput.value.toUpperCase()}_API_KEY=`;modelInput.placeholder=info?.model?`Server default: ${info.model}`:'Use server default';renderProviders();connection.className='connection-state';connection.textContent=info?.ready?'Provider credentials are present on the server.':info?.setup||'Configure this provider in .env, then restart WordSifter.'};
     providerInput.onchange=()=>syncProvider(true);renderProviders();syncProvider(false);providerInput.focus();
     const test=async()=>{
+      if(onComputer())return loadLocal();
       connection.className='connection-state';connection.textContent='Testing secure service…';
       try{
         const response=await fetch(healthEndpoint(providerInput.value,modelInput.value,endpointInput.value.trim()||'/api/ai'),{headers:{Accept:'application/json'}});const data=await response.json().catch(()=>({}));
@@ -1997,7 +2025,8 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
 
   function repeatedWords(text){const ws=text.toLowerCase().match(/[a-z']+/g)||[];const c={};ws.forEach(w=>{if(w.length>3)c[w]=(c[w]||0)+1});return Object.entries(c).filter(([,n])=>n>1).map(([w])=>w)}
   function stressSketch(text){return (text.match(/[A-Za-z']+/g)||[]).slice(0,10).map((w,i)=>i%2?'·':'/').join(' ')}
-  async function analyzeSong(){if(!await checkAIStatus()){shareAI.setup();return}
+  async function analyzeSong(){
+    if(aiIsOff())return;
     const lines=[...editor.querySelectorAll('.line')],song=serializeSong();if(!lines.some(line=>line.textContent.trim())){toastMsg('Add lyrics before analyzing the song');return}
     const input={task:'analysis',mode:'Full song',barId:'song-title',provider:{id:state.aiProvider},model:state.aiModelOverride||'server default',context:{title:docTitle.value,section:'Full song',bar:song.slice(0,4_000),...songContext(),note:'',previousBar:'',nextBar:''}};
     const controller=new AbortController(),loading=showAILoading('Song analysis','Full song',docTitle);loading.querySelector('[data-cancel]').onclick=()=>controller.abort();const position={left:loading.style.left,top:loading.style.top};
@@ -2115,6 +2144,8 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
   wireMenu(shortcutsControl,shortcutsButton);wireMenu(restoreControl,restoreButton);wireMenu(moreControl,moreButton);
   moreList.addEventListener('click',event=>{if(event.target.closest('button'))closeMenus(shortcutsControl)});
   document.addEventListener('mousedown',event=>{closeMenus(menuControls.find(control=>control.contains(event.target)))});
+  // A service may have been set up, or Ollama started, in another window.
+  window.addEventListener('focus',()=>{if(!state.aiConnected)checkAIStatus()});
   undoBtn.onclick=undoDocument;redoBtn.onclick=redoDocument;aiStatusBtn.onclick=openAISettings;sunoBtn.onclick=openSunoPanel;document.querySelector('#notesBtn').onclick=showAllNotes;memoryBtn.onclick=openMemoryPanel;versionsBtn.onclick=()=>openVersionsPanel().catch(error=>toastMsg(error.message));aiLogBtn.onclick=()=>showAILog().catch(error=>toastMsg(`Could not load AI log: ${error.message}`));songAnalysisBtn.onclick=analyzeSong;pasteSongBtn.onclick=openPasteSongPanel;backupBtn.onclick=openBackupPanel;arrangeTabsBtn.onclick=()=>{const count=document.querySelectorAll('.ai-pop.minimized').length;arrangeMinimizedTabs();toastMsg(count?`Arranged ${count} tab${count===1?'':'s'}`:'No minimized tabs to arrange')};
   document.querySelector('#exportBtn').onclick=()=>{
     const out=[docTitle.value,''];[...editor.children].forEach(el=>out.push(el.classList.contains('section-tag')?el.textContent:el.textContent));
@@ -2223,7 +2254,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
   function showSunoSuggestions(line){
     if(!suno.index?.summary.spareBars){openSunoPanel();toastMsg(suno.songs.length?'No unused private bars found':'Sync your Suno songs first');return}
     const context=contextForLine(line),items=suno.index.suggest({text:context.bar,previous:context.previousBar,next:context.nextBar,exclude:[...editor.querySelectorAll('.line')].map(item=>item.textContent)});
-    const pop=openSunoWindow(line,'suggest','From my private songs',`<div class="src">${esc(line.textContent||'Empty bar')}</div>${items.length?`<div class="variants">${items.map((item,index)=>`<div class="variant" data-bar="${index}">${esc(item.text)}<small>${esc(item.reason)}</small><span class="suno-source">${sunoSources(item.songs)}</span><div class="variant-actions"><button type="button" data-replace>Replace</button><button type="button" data-insert title="Keep this bar and add the suggestion to it">Add to bar</button></div></div>`).join('')}</div>`:'<div class="notes-empty">No unused private bar fits this line well.</div>'}`,items.length>1&&context.bar.trim()?'<button class="btn" data-pick type="button">Pick best with AI</button><span>Uses the full song and your word memory</span>':'');
+    const pop=openSunoWindow(line,'suggest','From my private songs',`<div class="src">${esc(line.textContent||'Empty bar')}</div>${items.length?`<div class="variants">${items.map((item,index)=>`<div class="variant" data-bar="${index}">${esc(item.text)}<small>${esc(item.reason)}</small><span class="suno-source">${sunoSources(item.songs)}</span><div class="variant-actions"><button type="button" data-replace>Replace</button><button type="button" data-insert title="Keep this bar and add the suggestion to it">Add to bar</button></div></div>`).join('')}</div>`:'<div class="notes-empty">No unused private bar fits this line well.</div>'}`,items.length>1&&context.bar.trim()?`<button class="btn" data-pick type="button" ${state.aiConnected?'':'disabled'}>Pick best with AI</button><span>Uses the full song and your word memory</span>`:'');
     pop.querySelectorAll('[data-bar]').forEach(node=>{const suggestion={...items[Number(node.dataset.bar)],origin:'suno'};for(const action of ['replace','insert'])node.querySelector(`[data-${action}]`).onclick=()=>showAIChangePreview(line,suggestion,'From my songs',pop,action,null,node)});
     pop.querySelector('[data-pick]')?.addEventListener('click',event=>pickSunoBar(pop,line,items,event.currentTarget));
   }
@@ -2235,7 +2266,7 @@ import { countSyllables, usualSyllables, wordToFit } from './syllables.mjs';
       for(const pick of [...picks].reverse()){const node=[...list.querySelectorAll('[data-bar]')].find(item=>items[Number(item.dataset.bar)].text===pick.text);if(!node)continue;node.querySelector('small').textContent=`AI pick: ${pick.reason}`;list.prepend(node)}
       note.textContent=picks.length?'AI moved its picks to the top.':body.result?.summary||'AI did not think any of these fit.';
     }catch(error){note.textContent=error.message}
-    button.disabled=false;button.textContent='Pick best with AI';pop.querySelector('.ai-result-body').prepend(note);updateAINoodle(pop);
+    button.disabled=!state.aiConnected;button.textContent='Pick best with AI';pop.querySelector('.ai-result-body').prepend(note);updateAINoodle(pop);
   }
   function exportSunoLyrics(){
     const text=suno.songs.map(song=>`${song.title}\n${song.visibility==='private'?'Private':'Public'}${song.removed?' · no longer on Suno':''} · ${song.createdAt.slice(0,10)} · ${song.url}\n\n${song.lyrics.trim()||'(no lyrics)'}\n`).join(`\n${'='.repeat(40)}\n\n`);

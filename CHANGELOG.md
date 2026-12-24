@@ -6,6 +6,23 @@ Versions 2.2.0 to 2.5.0 were numbered afterwards, from the project history. At t
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-23
+
+### Added
+
+- AI setup links straight to the page where each paid service hands out keys.
+- Free AI models on your own computer, through Ollama. AI setup lists the ones you have, marks the best one for lyrics that fits your graphics card, and says which one to get if there is a better choice.
+
+### Changed
+
+- AI options are off until an AI service is connected.
+- Local models get almost five minutes to answer.
+
+### Fixed
+
+- Local models no longer spend time thinking before they answer.
+- Cancel now stops a local model, so it does not keep the computer busy.
+
 ## [2.6.0] - 2026-12-23
 
 ### Added
